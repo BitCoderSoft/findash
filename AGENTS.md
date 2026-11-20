@@ -483,7 +483,7 @@ Princípios — manter consistência em telas novas:
   marcada com uma tag no código: `// [MOTOR v2 · 28/09/2026]`, `// [CRIPTO v1]`,
   etc. Procurar pela tag para achar todos os pontos afetados.
 - **`APP_VERSAO`**: incrementar ao entregar uma versão com mudança relevante.
-  Só alterar `var APP_VERSAO` (linha ~4095) — o rodapé usa essa variável.
+  Só alterar `var APP_VERSAO` (linha ~2471) e `var CACHE` em `service-worker.js` — o rodapé usa essa variável.
 - **`BRAPI_TOKEN`**: hardcoded em `var BRAPI_TOKEN` (linha ~1823). Arquivo é
   de uso pessoal; **nunca versionar/publicar com o token real**.
 - **Novo ativo ou tipo de transação**: atualizar `CLASSES`, `CLASSES_ORDEM`,
@@ -617,7 +617,7 @@ Princípios — manter consistência em telas novas:
       YoC acumulado, YoC 12m e Meses sem provento; grid "Por classe" quando há mais de uma classe
       pagadora. `calcularAnalise` inclui `RENDIMENTO_RF` no total de proventos (além de `PROVENTO`);
       YoC calculado separadamente só sobre proventos de renda variável (ACAO+FII). Aba Saúde com
-      alertas de posição negativa (< −20% do PM) e quantidade residual — residual restrito a classes
+      alertas de posição negativa (< −20% do PM, depois ajustado para −15% no item 55) e quantidade residual — residual restrito a classes
       BOLSA (ACAO/FII/BDR), excluindo CRIPTO onde frações pequenas são normais. Corrigido HTML
       malformado na aba Concentração (`<div>` → `<ul>` na mensagem "dentro dos limites") que causava
       as abas Proventos e Saúde ficarem aninhadas dentro do div de Concentração e invisíveis.
@@ -694,7 +694,7 @@ Princípios — manter consistência em telas novas:
       HTML estático (`#pwa-banner-atualizacao[hidden]`) — sem criação dinâmica. Trigger via
       `reg.addEventListener('updatefound', ...)` + `novoSW.state === 'activated'` (não
       `postMessage`). Substituiu toast auto-oculto e dialog modal anteriores.
-      `APP_VERSAO` 1.7.1, `CACHE = findash-v1.7.1`.
+      `APP_VERSAO` 1.7.1, `CACHE = findash-v1.7.1`. (bumped para 2.0.0 junto com itens 53–56 abaixo)
 51. ✅ Sincronização bidirecional Supabase (`[SUP v1.1]`) — `APP_VERSAO` 1.6.0.
       `carregarBancoSupabase` / `_sincronizarBancoSupabase`: (1) busca IDs na nuvem; (2) detecta
       itens criados offline (local sem ID na nuvem) e faz upload; (3) chama `_baixarBancoSupabase`
@@ -712,6 +712,25 @@ Princípios — manter consistência em telas novas:
       se autenticado, localiza usuário local por e-mail, chama `carregarBancoSupabase(localUser.id)`
       → se `resultado === true`, re-renderiza. Sem rede: silencioso, app roda offline do cache.
       Lançamentos feitos em outro dispositivo aparecem ao abrir o app, sem necessidade de logout/login.
+53. ✅ Proventos — filtro por classe de ativo (`[PROV v4]`): segundo `<select>` ao lado do filtro de
+      ativo existente. Estado `_filtroProventoClasse = 'todas'` reseta ao sair de `/proventos` junto
+      com `_filtroProvento`. Classes disponíveis derivadas dos ativos com proventos registrados, ordenadas
+      via `CLASSES[c]`. Filtros combinados em AND. YoC respeita hierarquia: ativo específico → classe →
+      padrão (ACAO+FII+ETF). Listener unificado para ambos os selects (`select-filtro-provento` e
+      `select-filtro-provento-classe`).
+54. ✅ Proventos — donut "Por classe de ativo" nos cards de resumo (`[PROV v4]`): quarto card na
+      `summary-grid` entre "Pagamentos registrados" e "Maior provento individual". Reutiliza
+      `montarGraficoAlocacao()` com 80×80px CSS; legenda compacta em `--text-xs` ao lado.
+      Dados computados de `provs` (respeita filtros ativos); card omitido quando não há proventos.
+55. ✅ Análise — aba Saúde ajustada (`[ANAL v2]`): limiar de posição negativa reduzido de 20% para
+      **15%** (qualquer classe). Diversificação por classe em vez de RV total: ACAO/FII/CRIPTO alertam
+      se < 3 ativos, BDR/ETF se < 2 ativos — alerta nomeia a classe. Estado `MIN_DIVERSIF` hardcoded
+      em `calcularAnalise`.
+56. ✅ Análise — nova aba Exportar + `gerarRelatorioPDF(user)`: abre janela com relatório print-ready
+      (capa escura `#201c1a`, seções em branco). Capa contém portfólio, usuário, e-mail, data.
+      Seções: Desempenho vs benchmarks, Consistência, Concentração, Renda Passiva, Saúde.
+      Botão fixo "Imprimir / Salvar PDF" some no `@media print`. Sem dependências CDN adicionais.
+      `APP_VERSAO` 2.0.0, `CACHE = findash-v2.0.0`.
 
 ## Preferências de trabalho
 

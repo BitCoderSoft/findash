@@ -2447,6 +2447,8 @@ var drawerCarteiraState = null;
 var backupState = null;
 // [PROV v3] filtro de ativo na página de proventos. 'todos' = sem filtro.
 var _filtroProvento = 'todos';
+// [PROV v4] filtro de classe na página de proventos. 'todas' = sem filtro.
+var _filtroProventoClasse = 'todas';
 // [TRANS v1] filtros e paginação da página de lançamentos
 var _filtroTransAtivo = 'todos';
 var _filtroTransClasse = 'todos';
@@ -2466,7 +2468,7 @@ var _analiseCarregando = false;   // [ANAL v1] true durante o loading simulado
 
 // [UI v1 · 29/09/2026] versão do app e rodapé de todas as páginas logadas.
 // Mudou a versão? Troque só APP_VERSAO.
-var APP_VERSAO = '1.7.1';
+var APP_VERSAO = '2.0.0';
 var APP_ANO = 2026;
 
 function rodapeHTML() {
@@ -4047,27 +4049,45 @@ function renderProventos(user) {
     todosProvs.forEach(function (t) {
         if (!ativosComProv[t.ativoId]) {
             var at = db.ativos.filter(function (a) { return a.id === t.ativoId; })[0];
-            if (at) ativosComProv[t.ativoId] = at.ticker;
+            if (at) ativosComProv[t.ativoId] = { ticker: at.ticker, classe: at.classe };
         }
     });
     var ativosFiltro = Object.keys(ativosComProv).sort(function (a, b) {
-        return ativosComProv[a] < ativosComProv[b] ? -1 : 1;
+        return ativosComProv[a].ticker < ativosComProv[b].ticker ? -1 : 1;
     });
 
-    // Seletor de filtro
-    var ativoFiltradoId = (_filtroProvento && _filtroProvento !== 'todos') ? Number(_filtroProvento) : 'todos';
-    var opcoesSelect = '<option value="todos"' + (_filtroProvento === 'todos' ? ' selected' : '') + '>Todos os ativos</option>' +
-        ativosFiltro.map(function (id) {
-            return '<option value="' + id + '"' + (_filtroProvento == id ? ' selected' : '') + '>' + escapeHtml(ativosComProv[id]) + '</option>';
-        }).join('');
-    var filtroBarHTML = '<div style="display:flex;align-items:center;gap:10px;margin-bottom:20px;">' +
-        '<label for="select-filtro-provento" style="font-size:var(--text-sm);color:var(--color-muted);white-space:nowrap;">Filtrar por ativo:</label>' +
-        '<select id="select-filtro-provento" class="input" style="max-width:200px;padding:6px 10px;height:auto;">' +
-        opcoesSelect + '</select></div>';
+    // [PROV v4] Classes únicas com proventos (para o seletor de classe)
+    var classesComProv = [];
+    ativosFiltro.forEach(function (id) {
+        var cl = ativosComProv[id].classe;
+        if (classesComProv.indexOf(cl) === -1) classesComProv.push(cl);
+    });
+    classesComProv.sort(function (a, b) { return (CLASSES[a] || a) < (CLASSES[b] || b) ? -1 : 1; });
 
-    // Proventos filtrados (para tabela e KPIs)
+    // Seletores de filtro
+    var ativoFiltradoId = (_filtroProvento && _filtroProvento !== 'todos') ? Number(_filtroProvento) : 'todos';
+    var opcoesAtivo = '<option value="todos"' + (_filtroProvento === 'todos' ? ' selected' : '') + '>Todos os ativos</option>' +
+        ativosFiltro.map(function (id) {
+            return '<option value="' + id + '"' + (_filtroProvento == id ? ' selected' : '') + '>' + escapeHtml(ativosComProv[id].ticker) + '</option>';
+        }).join('');
+    var opcoesClasse = '<option value="todas"' + (_filtroProventoClasse === 'todas' ? ' selected' : '') + '>Todas as classes</option>' +
+        classesComProv.map(function (c) {
+            return '<option value="' + c + '"' + (_filtroProventoClasse === c ? ' selected' : '') + '>' + escapeHtml(CLASSES[c] || c) + '</option>';
+        }).join('');
+    var filtroBarHTML = '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:20px;">' +
+        '<select id="select-filtro-provento" class="input" style="max-width:200px;padding:6px 10px;height:auto;">' +
+        opcoesAtivo + '</select>' +
+        '<select id="select-filtro-provento-classe" class="input" style="max-width:180px;padding:6px 10px;height:auto;">' +
+        opcoesClasse + '</select></div>';
+
+    // Proventos filtrados (para tabela e KPIs) — [PROV v4] AND dos dois filtros
     var provs = todosProvs.filter(function (t) {
-        return _filtroProvento === 'todos' || String(t.ativoId) === String(_filtroProvento);
+        if (_filtroProvento !== 'todos' && String(t.ativoId) !== String(_filtroProvento)) return false;
+        if (_filtroProventoClasse !== 'todas') {
+            var atv = db.ativos.filter(function (a) { return a.id === t.ativoId; })[0];
+            if (!atv || atv.classe !== _filtroProventoClasse) return false;
+        }
+        return true;
     });
 
     var totalGeral = provs.reduce(function (s, t) { return s + (Number(t.valor) || 0); }, 0);
@@ -4084,12 +4104,15 @@ function renderProventos(user) {
     var maiorProventoData = maiorProventoTx ? maiorProventoTx.data.split('-').reverse().join('/') : '';
 
     // YoC global: total recebido / custo da base geradora de renda.
-    // Quando filtro = 'todos': só ACAO e FII (mesma lógica do dashboard).
-    // Quando filtro = ativo específico: usa o custo daquele ativo independente da classe.
+    // Quando filtro = ativo específico: usa o custo daquele ativo.
+    // Quando filtro = classe específica: usa o custo de ativos daquela classe.
+    // Quando sem filtro: só ACAO, FII e ETF (mesma lógica do dashboard).
     var totalInvestidoProv = 0;
     posicoesAtuais(user.id).forEach(function (p) {
         if (ativoFiltradoId !== 'todos') {
             if (p.ativo.id === ativoFiltradoId) totalInvestidoProv += p.valorInvestido;
+        } else if (_filtroProventoClasse !== 'todas') {
+            if (p.ativo.classe === _filtroProventoClasse) totalInvestidoProv += p.valorInvestido;
         } else {
             if (p.ativo.classe === 'ACAO' || p.ativo.classe === 'FII' || p.ativo.classe === 'ETF') totalInvestidoProv += p.valorInvestido;
         }
@@ -4137,6 +4160,39 @@ function renderProventos(user) {
         '</div>' +
         '<div class="drawer-footer"><button type="button" class="button ghost" data-drawer-close>Fechar</button></div></div>';
 
+    // [PROV v4] Donut de proventos por classe
+    var porClasseProv = {};
+    provs.forEach(function (t) {
+        var atv = db.ativos.filter(function (a) { return a.id === t.ativoId; })[0];
+        if (!atv) return;
+        if (!porClasseProv[atv.classe]) porClasseProv[atv.classe] = 0;
+        porClasseProv[atv.classe] += (Number(t.valor) || 0);
+    });
+    var alocacaoProv = CLASSES_ORDEM
+        .filter(function (c) { return porClasseProv[c] > 0; })
+        .map(function (c) {
+            return { classe: c, label: CLASSES[c] || c, valor: porClasseProv[c], percentual: totalGeral > 0 ? (porClasseProv[c] / totalGeral * 100) : 0 };
+        });
+    var donutProvChart = alocacaoProv.length >= 1 ? montarGraficoAlocacao(alocacaoProv) : null;
+    var donutProvHTML = '';
+    if (donutProvChart) {
+        var dpFatias = donutProvChart.fatias.map(function (f) {
+            return '<circle cx="' + donutProvChart.centro + '" cy="' + donutProvChart.centro + '" r="' + donutProvChart.raio + '" fill="none" stroke="' + f.cor + '" stroke-width="14" ' +
+                'stroke-dasharray="' + f.dasharray + '" stroke-dashoffset="' + f.dashoffset + '" transform="rotate(-90 ' + donutProvChart.centro + ' ' + donutProvChart.centro + ')">' +
+                '<title>' + escapeHtml(f.label) + ': ' + fmt1(f.percentual) + '%</title></circle>';
+        }).join('');
+        var dpLegenda = donutProvChart.fatias.map(function (f) {
+            return '<li style="display:flex;align-items:center;gap:5px;font-size:var(--text-xs);color:var(--color-text-subtle);line-height:1.6;">' +
+                '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + f.cor + ';flex-shrink:0;"></span>' +
+                escapeHtml(f.label) + ' <strong style="color:var(--color-text-base)">' + fmt1(f.percentual) + '%</strong></li>';
+        }).join('');
+        donutProvHTML = '<div style="display:flex;align-items:center;gap:14px;margin-top:10px;">' +
+            '<svg viewBox="0 0 120 120" style="width:80px;height:80px;flex-shrink:0;" role="img" aria-label="Proventos por classe">' +
+            '<circle cx="' + donutProvChart.centro + '" cy="' + donutProvChart.centro + '" r="' + donutProvChart.raio + '" fill="none" stroke="var(--color-border)" stroke-width="14"/>' +
+            dpFatias + '</svg>' +
+            '<ul style="list-style:none;margin:0;padding:0;">' + dpLegenda + '</ul></div>';
+    }
+
     var resumoHTML = '<div class="summary-grid">' +
         // Card 1: Total recebido + YoC + últimos 12 meses
         '<div class="summary-card">' +
@@ -4152,7 +4208,9 @@ function renderProventos(user) {
         '<p class="destaque-sub" style="margin-top:4px;">' + numAtivos + ' ativo(s) pagador(es) · ' +
         '<button type="button" class="link-button" data-drawer-open="drawer-ativos-pagantes" style="font-size:inherit;color:var(--color-primary);text-decoration:underline;background:none;border:none;cursor:pointer;padding:0;">ver detalhe</button></p>' +
         '</div>' +
-        // Card 3: Maior provento + ativo + data
+        // Card 3: Donut por classe de proventos
+        (donutProvHTML ? '<div class="summary-card"><span class="summary-card-title">Por classe de ativo</span>' + donutProvHTML + '</div>' : '') +
+        // Card 4: Maior provento + ativo + data
         '<div class="summary-card">' +
         '<span class="summary-card-title">Maior provento individual</span>' +
         '<p class="kpi-value" style="margin-top:10px;">' + (maiorProventoValor > 0 ? 'R$ ' + fmt2(maiorProventoValor) : '—') + '</p>' +
@@ -4209,7 +4267,7 @@ function renderProventos(user) {
     } else if (todosProvs.length) {
         // Há proventos mas nenhum para o filtro ativo — mostra seletor + mensagem
         corpoHTML = filtroBarHTML +
-            '<div class="empty-panel"><p class="empty-title">Nenhum provento para este ativo</p></div>';
+            '<div class="empty-panel"><p class="empty-title">Nenhum provento para este filtro</p></div>';
     } else {
         corpoHTML = '<div class="empty-panel">' + emptyIllustrationBars() +
             '<p class="empty-title">Nenhum provento registrado ainda</p>' +
@@ -4561,7 +4619,7 @@ function navegar(rota) {
     drawerState = null;
     if (rota !== '/backup') backupState = null; // [BACKUP v1]
     if (rota !== '/balanceamento') balanceamentoState = null; // [BAL v1]
-    if (rota !== '/proventos') _filtroProvento = 'todos'; // [PROV v3]
+    if (rota !== '/proventos') { _filtroProvento = 'todos'; _filtroProventoClasse = 'todas'; } // [PROV v3/v4]
     if (rota !== '/transacoes') { _filtroTransAtivo = 'todos'; _filtroTransClasse = 'todos'; _filtroTransTipo = 'todos'; _paginaTransacoes = 1; } // [TRANS v1]
     if (rota !== '/posicoes') _ordemPosicoes = { col: null, dir: 'asc' };
     if (rota !== '/analise') { _analiseSecao = 'benchmarks'; _analiseRodou = false; _analiseCarregando = false; } // [ANAL v1]
@@ -4800,6 +4858,14 @@ document.addEventListener('click', function (event) {
             _analiseRodou = true;
             document.getElementById('app').innerHTML = renderAnalise(userAnal);
         }, 2800);
+        return;
+    }
+
+    // botão "Gerar relatório PDF" na aba Exportar
+    if (event.target.closest('[data-acao-analise="exportar-pdf"]')) {
+        var userExp = currentUser();
+        if (!userExp) return;
+        gerarRelatorioPDF(userExp);
         return;
     }
 
@@ -5084,10 +5150,12 @@ document.addEventListener('click', function (event) {
     });
 });
 
-// [PROV v3] filtro de ativo na página de proventos
+// [PROV v3/v4] filtros de ativo e classe na página de proventos
 document.addEventListener('change', function (event) {
-    if (event.target.id !== 'select-filtro-provento') return;
-    _filtroProvento = event.target.value;
+    var id = event.target.id;
+    if (id !== 'select-filtro-provento' && id !== 'select-filtro-provento-classe') return;
+    if (id === 'select-filtro-provento') _filtroProvento = event.target.value;
+    if (id === 'select-filtro-provento-classe') _filtroProventoClasse = event.target.value;
     var user = currentUser();
     if (!user) return;
     var app = document.getElementById('app');
@@ -7150,23 +7218,32 @@ function calcularAnalise(usuarioId) {
         });
     }
 
-    // ── saúde: posições muito negativas + quantidade residual + sem cotação + diversificação ─────
+    // ── saúde: posições muito negativas + quantidade residual + diversificação por classe ─────
     var alertasSaude = [];
     posicoes.forEach(function (p) {
         if (p.precoAtual && p.precoMedio) {
             var rentPct = (p.precoAtual - p.precoMedio) / p.precoMedio * 100;
-            if (rentPct < -20) alertasSaude.push({ tipo: 'negativa', ticker: p.ativo.ticker, rentPct: rentPct });
+            if (rentPct < -15) alertasSaude.push({ tipo: 'negativa', ticker: p.ativo.ticker, rentPct: rentPct });
         }
         // quantidade residual: só para BOLSA (Ação/FII/BDR/ETF), onde qtd deveria ser inteiro
         if (p.quantidade > 0 && p.quantidade < 0.01 && p.ativo.classe !== 'CRIPTO' && p.ativo.classe !== 'RENDA_FIXA') {
             alertasSaude.push({ tipo: 'residual', ticker: p.ativo.ticker, quantidade: p.quantidade });
         }
     });
-    // diversificação insuficiente: menos de 3 ativos com posição aberta (RV)
-    var nAtivosRV = posicoes.filter(function (p) { return p.quantidade > 0; }).length;
-    if (nAtivosRV > 0 && nAtivosRV < 3) {
-        alertasSaude.push({ tipo: 'diversificacao', nAtivos: nAtivosRV });
-    }
+    // diversificação insuficiente: verificado por classe (ACAO/FII/BDR/ETF/CRIPTO)
+    var MIN_DIVERSIF = { ACAO: 3, FII: 3, BDR: 2, ETF: 2, CRIPTO: 3 };
+    var contagemPorClasse = {};
+    posicoes.forEach(function (p) {
+        if (p.quantidade <= 0) return;
+        contagemPorClasse[p.ativo.classe] = (contagemPorClasse[p.ativo.classe] || 0) + 1;
+    });
+    Object.keys(MIN_DIVERSIF).forEach(function (c) {
+        if (!contagemPorClasse[c]) return;
+        var min = MIN_DIVERSIF[c];
+        if (contagemPorClasse[c] < min) {
+            alertasSaude.push({ tipo: 'diversificacao', classe: c, label: CLASSES[c] || c, nAtivos: contagemPorClasse[c], minAtivos: min });
+        }
+    });
 
     // ── proventos ─────────────────────────────────────────────────
     var db2 = loadDB();
@@ -7514,9 +7591,9 @@ function renderAnalise(user) {
     saudeHTML += '<div style="background:var(--color-surface-muted);border-radius:var(--radius-xs);padding:12px 14px;margin-bottom:16px;font-size:var(--text-xs);color:var(--color-text-muted);">' +
         '<div style="font-weight:600;color:var(--color-text);margin-bottom:6px;">Critérios avaliados</div>' +
         '<ul style="margin:0;padding-left:16px;line-height:1.7;">' +
-        '<li><strong>Posição negativa</strong> — cotação atual abaixo do preço médio de compra em mais de 20%</li>' +
+        '<li><strong>Posição negativa</strong> — cotação atual abaixo do preço médio de compra em mais de 15%</li>' +
         '<li><strong>Quantidade residual</strong> — ativo BOLSA/ETF com menos de 0,01 unidade aberta (possível erro de lançamento)</li>' +
-        '<li><strong>Diversificação</strong> — carteira de renda variável com menos de 3 ativos distintos</li>' +
+        '<li><strong>Diversificação</strong> — Ação/FII: mín. 3 ativos · BDR/ETF: mín. 2 ativos · Cripto: mín. 3 ativos (por classe)</li>' +
         '</ul></div>';
 
     if (!dados.saude.alertas.length) {
@@ -7530,7 +7607,7 @@ function renderAnalise(user) {
             saudeHTML += '<li class="analise-alerta">' +
                 '<span class="analise-alerta-icone">🔴</span>' +
                 '<div class="analise-alerta-corpo"><div class="analise-alerta-titulo">' + escapeHtml(a.ticker) + ' — posição negativa</div>' +
-                '<div class="analise-alerta-desc">Cotação atual ' + fmtPct(a.rentPct) + ' em relação ao preço médio de compra (limite: −20%).</div></div></li>';
+                '<div class="analise-alerta-desc">Cotação atual ' + fmtPct(a.rentPct) + ' em relação ao preço médio de compra (limite: −15%).</div></div></li>';
         });
         alertasResidual.forEach(function (a) {
             saudeHTML += '<li class="analise-alerta">' +
@@ -7541,11 +7618,37 @@ function renderAnalise(user) {
         alertasDiversif.forEach(function (a) {
             saudeHTML += '<li class="analise-alerta">' +
                 '<span class="analise-alerta-icone">⚠️</span>' +
-                '<div class="analise-alerta-corpo"><div class="analise-alerta-titulo">Diversificação insuficiente</div>' +
-                '<div class="analise-alerta-desc">Carteira com apenas ' + a.nAtivos + ' ativo' + (a.nAtivos > 1 ? 's' : '') + ' de renda variável. Considere ampliar para ao menos 3 ativos distintos.</div></div></li>';
+                '<div class="analise-alerta-corpo"><div class="analise-alerta-titulo">Diversificação insuficiente — ' + escapeHtml(a.label) + '</div>' +
+                '<div class="analise-alerta-desc">Apenas ' + a.nAtivos + ' ativo' + (a.nAtivos > 1 ? 's' : '') + ' da classe ' + escapeHtml(a.label) + ' com posição aberta. Considere ampliar para ao menos ' + a.minAtivos + ' ativos distintos nessa classe.</div></div></li>';
         });
         saudeHTML += '</ul>';
     }
+
+    // ── Seção 6: Exportar ─────────────────────────────────────────
+    var cIdExp = carteiraIdAtual();
+    var dbExp = loadDB();
+    var carteirasExp = carteirasDoUsuario(user.id);
+    var carteiraExp = carteirasExp.filter(function (c) { return c.id === cIdExp; })[0] || carteirasExp[0];
+    var nomeCarteiraExp = carteiraExp ? carteiraExp.nome : 'Principal';
+    var exportarHTML =
+        '<div style="max-width:520px;">' +
+        '<p style="color:var(--color-text-subtle);font-size:var(--text-sm);margin-bottom:20px;">Gere um relatório em PDF com os resultados desta análise — capa de apresentação, desempenho, saúde e renda passiva.</p>' +
+        '<div style="background:var(--color-surface-muted);border-radius:var(--radius-xs);padding:14px 16px;margin-bottom:20px;font-size:var(--text-xs);color:var(--color-text-muted);">' +
+        '<div style="font-weight:600;color:var(--color-text);margin-bottom:8px;">O relatório incluirá</div>' +
+        '<ul style="margin:0;padding-left:16px;line-height:1.9;">' +
+        '<li>Capa com nome do portfólio, usuário e data</li>' +
+        '<li>Desempenho vs CDI e IBOV por período</li>' +
+        '<li>Consistência (meses acima/abaixo do CDI)</li>' +
+        '<li>Concentração por ativo</li>' +
+        '<li>Renda passiva — totais e YoC</li>' +
+        '<li>Alertas de saúde da carteira</li>' +
+        '</ul></div>' +
+        '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px;">' +
+        '<div style="font-size:var(--text-xs);color:var(--color-text-subtle);">Portfólio: <strong style="color:var(--color-text)">' + escapeHtml(nomeCarteiraExp) + '</strong></div>' +
+        '<div style="font-size:var(--text-xs);color:var(--color-text-subtle);">Usuário: <strong style="color:var(--color-text)">' + escapeHtml(user.username || '') + '</strong></div>' +
+        '</div>' +
+        '<button type="button" class="button primary" data-acao-analise="exportar-pdf">⬇ Gerar relatório PDF</button>' +
+        '</div>';
 
     // ── Abas ──────────────────────────────────────────────────────
     var abas = [
@@ -7554,17 +7657,19 @@ function renderAnalise(user) {
         { id: 'concentracao', label: 'Concentração' },
         { id: 'proventos',    label: 'Renda Passiva' },
         { id: 'saude',        label: 'Saúde'        },
+        { id: 'exportar',     label: 'Exportar'     },
     ];
     var tabsHTML = '<div class="analise-tabs">' + abas.map(function (a) {
         return '<button type="button" class="analise-tab' + (secao === a.id ? ' ativo' : '') + '" data-analise-secao="' + a.id + '">' + a.label + '</button>';
     }).join('') + '</div>';
 
     var secoesHTML =
-        '<div class="analise-secao' + (secao === 'benchmarks'   ? ' ativa' : '') + '" data-secao="benchmarks">'   + benchHTML + '</div>' +
-        '<div class="analise-secao' + (secao === 'consistencia' ? ' ativa' : '') + '" data-secao="consistencia">' + consHTML  + '</div>' +
-        '<div class="analise-secao' + (secao === 'concentracao' ? ' ativa' : '') + '" data-secao="concentracao">' + concHTML  + '</div>' +
-        '<div class="analise-secao' + (secao === 'proventos'    ? ' ativa' : '') + '" data-secao="proventos">'    + provHTML  + '</div>' +
-        '<div class="analise-secao' + (secao === 'saude'        ? ' ativa' : '') + '" data-secao="saude">'        + saudeHTML + '</div>';
+        '<div class="analise-secao' + (secao === 'benchmarks'   ? ' ativa' : '') + '" data-secao="benchmarks">'   + benchHTML    + '</div>' +
+        '<div class="analise-secao' + (secao === 'consistencia' ? ' ativa' : '') + '" data-secao="consistencia">' + consHTML     + '</div>' +
+        '<div class="analise-secao' + (secao === 'concentracao' ? ' ativa' : '') + '" data-secao="concentracao">' + concHTML     + '</div>' +
+        '<div class="analise-secao' + (secao === 'proventos'    ? ' ativa' : '') + '" data-secao="proventos">'    + provHTML     + '</div>' +
+        '<div class="analise-secao' + (secao === 'saude'        ? ' ativa' : '') + '" data-secao="saude">'        + saudeHTML    + '</div>' +
+        '<div class="analise-secao' + (secao === 'exportar'     ? ' ativa' : '') + '" data-secao="exportar">'     + exportarHTML + '</div>';
 
     return topbarHTML('/analise') +
         '<main class="analise-page">' +
@@ -7572,6 +7677,164 @@ function renderAnalise(user) {
         '<p class="analise-sub">Avaliação baseada nos seus dados registrados — sem IA, só os números.</p>' +
         tabsHTML + secoesHTML +
         '</main>' + rodapeHTML();
+}
+
+/* =================================================================
+   EXPORTAR RELATÓRIO PDF
+   ================================================================= */
+
+function gerarRelatorioPDF(user) {
+    var dados = calcularAnalise(user.id);
+    var cIdPdf = carteiraIdAtual();
+    var dbPdf = loadDB();
+    var carteirasPdf = carteirasDoUsuario(user.id);
+    var carteiraPdf = carteirasPdf.filter(function (c) { return c.id === cIdPdf; })[0] || carteirasPdf[0];
+    var nomeCarteiraPdf = carteiraPdf ? carteiraPdf.nome : 'Principal';
+    var hoje = new Date();
+    var dataStr = hoje.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
+
+    function fmt2p(v) { return v != null ? v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'; }
+    function fmtPp(v) { if (v == null) return '—'; return (v >= 0 ? '+' : '') + v.toFixed(2).replace('.', ',') + '%'; }
+    function fmtR(v) { return v != null ? 'R$ ' + fmt2p(v) : '—'; }
+    var MESES_L = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+    function labelM(am) { if (!am) return '—'; var p = am.split('-'); return MESES_L[parseInt(p[1],10)-1]+'/'+p[0].slice(2); }
+
+    // ── Benchmarks ───────────────────────────────────────────────
+    var benchRows = '';
+    var PLABELS = { '3m': 'Últimos 3 meses', '6m': 'Últimos 6 meses', 'ytd': 'No ano', '1a': 'Últimos 12 meses', 'tudo': 'Desde o início' };
+    if (dados.benchmarks) {
+        ['3m', '6m', 'ytd', '1a', 'tudo'].forEach(function (k) {
+            var b = dados.benchmarks[k];
+            if (!b) return;
+            var cor = b.carteira >= 0 ? '#16a34a' : '#dc2626';
+            var delta = (b.cdi != null && b.carteira != null) ? b.carteira - b.cdi : null;
+            var corDelta = delta != null && delta >= 0 ? '#16a34a' : '#dc2626';
+            benchRows += '<tr><td>' + PLABELS[k] + '</td>' +
+                '<td style="color:' + cor + ';font-weight:600">' + fmtPp(b.carteira) + '</td>' +
+                '<td>' + fmtPp(b.cdi) + '</td>' +
+                '<td>' + fmtPp(b.ibov) + '</td>' +
+                '<td style="color:' + corDelta + ';font-weight:600">' + fmtPp(delta) + '</td></tr>';
+        });
+    }
+
+    // ── Concentração ─────────────────────────────────────────────
+    var concRows = '';
+    if (dados.concentracao && dados.concentracao.alertas && dados.concentracao.alertas.length) {
+        dados.concentracao.alertas.forEach(function (a) {
+            var limite = a.tipo === 'classe' ? '60%' : '30%';
+            concRows += '<tr><td>' + escapeHtml(a.ticker) + '</td><td style="color:#dc2626;font-weight:600">' + fmtPp(a.pct) + '</td><td>acima do limite de ' + limite + ' (' + (a.tipo === 'classe' ? 'classe' : 'ativo') + ')</td></tr>';
+        });
+    } else {
+        concRows = '<tr><td colspan="3" style="color:#16a34a">Nenhum ativo acima do limite de concentração.</td></tr>';
+    }
+
+    // ── Saúde ─────────────────────────────────────────────────────
+    var saudeRows = '';
+    if (!dados.saude.alertas.length) {
+        saudeRows = '<tr><td colspan="2" style="color:#16a34a">✅ Carteira saudável — nenhuma ocorrência detectada.</td></tr>';
+    } else {
+        dados.saude.alertas.forEach(function (a) {
+            var icone = a.tipo === 'negativa' ? '🔴' : '⚠️';
+            var desc = a.tipo === 'negativa'
+                ? escapeHtml(a.ticker) + ' — posição ' + fmtPp(a.rentPct) + ' vs preço médio'
+                : a.tipo === 'residual'
+                    ? escapeHtml(a.ticker) + ' — quantidade residual (' + a.quantidade.toFixed(6) + ')'
+                    : 'Diversificação insuficiente — ' + escapeHtml(a.label) + ' (' + a.nAtivos + ' ativo' + (a.nAtivos > 1 ? 's' : '') + ', mín. ' + a.minAtivos + ')';
+            saudeRows += '<tr><td style="font-size:16px">' + icone + '</td><td>' + desc + '</td></tr>';
+        });
+    }
+
+    // ── Renda passiva ─────────────────────────────────────────────
+    var prov = dados.proventos || {};
+    var provRows =
+        '<tr><td>Total recebido</td><td>' + fmtR(prov.totalProv) + '</td></tr>' +
+        '<tr><td>Últimos 12 meses</td><td>' + fmtR(prov.total12m) + '</td></tr>' +
+        '<tr><td>YoC acumulado</td><td>' + (prov.yocGeral != null ? fmtPp(prov.yocGeral) : '—') + '</td></tr>' +
+        '<tr><td>YoC 12 meses</td><td>' + (prov.yoc12m != null ? fmtPp(prov.yoc12m) : '—') + '</td></tr>' +
+        '<tr><td>Meses sem provento (12m)</td><td>' + (prov.mesesSemProvento != null ? prov.mesesSemProvento + ' de ' + (prov.totalMeses12m || 0) : '—') + '</td></tr>';
+
+    // ── Consistência ──────────────────────────────────────────────
+    var cons = dados.consistencia || {};
+    var consRows =
+        '<tr><td>Meses acima do CDI</td><td style="color:#16a34a;font-weight:600">' + (cons.mesesAcimaCDI != null ? cons.mesesAcimaCDI : '—') + '</td></tr>' +
+        '<tr><td>Meses abaixo do CDI</td><td style="color:#dc2626">' + (cons.mesesAbaixoCDI != null ? cons.mesesAbaixoCDI : '—') + '</td></tr>' +
+        '<tr><td>Maior sequência negativa</td><td>' + (cons.maxSequNeg != null ? cons.maxSequNeg + ' mês' + (cons.maxSequNeg !== 1 ? 'es' : '') : '—') + '</td></tr>' +
+        '<tr><td>Melhor mês</td><td style="color:#16a34a">' + (cons.melhorMes ? labelM(cons.melhorMes.mes) + ' — ' + fmtPp(cons.melhorMes.rentabilidade) : '—') + '</td></tr>' +
+        '<tr><td>Pior mês</td><td style="color:#dc2626">' + (cons.piorMes ? labelM(cons.piorMes.mes) + ' — ' + fmtPp(cons.piorMes.rentabilidade) : '—') + '</td></tr>';
+
+    var html = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">' +
+        '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+        '<title>Relatório — ' + escapeHtml(nomeCarteiraPdf) + '</title>' +
+        '<style>' +
+        '*{box-sizing:border-box;margin:0;padding:0}' +
+        'body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:13px;color:#1a1a1a;background:#fff}' +
+        'h1{font-size:28px;font-weight:700;color:#201c1a}' +
+        'h2{font-size:15px;font-weight:700;color:#201c1a;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid #e5e7eb}' +
+        'table{width:100%;border-collapse:collapse;margin-bottom:0}' +
+        'th{background:#f9fafb;text-align:left;padding:7px 10px;font-size:11px;color:#6b7280;font-weight:600;border-bottom:1px solid #e5e7eb}' +
+        'td{padding:7px 10px;border-bottom:1px solid #f3f4f6;vertical-align:top}' +
+        'tr:last-child td{border-bottom:none}' +
+        '.cover{background:#201c1a;color:#fff;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:60px 56px;page-break-after:always}' +
+        '.cover-logo{font-size:13px;letter-spacing:0.08em;text-transform:uppercase;color:rgba(255,255,255,0.5);margin-bottom:48px}' +
+        '.cover-logo strong{color:rgba(255,255,255,0.9)}' +
+        '.cover h1{font-size:36px;font-weight:700;color:#fff;line-height:1.2;margin-bottom:32px}' +
+        '.cover-meta{display:grid;grid-template-columns:1fr 1fr;gap:16px 32px;margin-top:48px;padding-top:32px;border-top:1px solid rgba(255,255,255,0.12)}' +
+        '.cover-meta-item label{font-size:10px;text-transform:uppercase;letter-spacing:0.08em;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px}' +
+        '.cover-meta-item span{font-size:14px;color:#fff;font-weight:500}' +
+        '.section{padding:32px 40px;page-break-inside:avoid}' +
+        '.section+.section{border-top:1px solid #f3f4f6}' +
+        '.card{background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:16px;margin-bottom:12px}' +
+        '.badge-ok{display:inline-block;background:#dcfce7;color:#15803d;border-radius:4px;padding:2px 8px;font-size:11px;font-weight:600}' +
+        '.badge-alerta{display:inline-block;background:#fef9c3;color:#854d0e;border-radius:4px;padding:2px 8px;font-size:11px;font-weight:600}' +
+        '.print-btn{position:fixed;bottom:24px;right:24px;background:#201c1a;color:#fff;border:none;border-radius:8px;padding:12px 22px;font-size:14px;font-weight:600;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.18)}' +
+        '@media print{.print-btn{display:none}.cover{min-height:100vh}}' +
+        '</style></head><body>' +
+        // Capa
+        '<div class="cover">' +
+        '<div class="cover-logo"><strong>Fin</strong>Dash · Relatório de Análise</div>' +
+        '<h1>Análise do portfólio<br>' + escapeHtml(nomeCarteiraPdf) + '</h1>' +
+        '<p style="color:rgba(255,255,255,0.6);font-size:14px;max-width:460px;line-height:1.6">Relatório gerado automaticamente com base nos dados registrados na carteira. Os valores refletem o estado atual dos lançamentos e histórico de rentabilidade.</p>' +
+        '<div class="cover-meta">' +
+        '<div class="cover-meta-item"><label>Usuário</label><span>' + escapeHtml(user.username || '—') + '</span></div>' +
+        '<div class="cover-meta-item"><label>E-mail</label><span>' + escapeHtml(user.email || '—') + '</span></div>' +
+        '<div class="cover-meta-item"><label>Portfólio</label><span>' + escapeHtml(nomeCarteiraPdf) + '</span></div>' +
+        '<div class="cover-meta-item"><label>Data da análise</label><span>' + dataStr + '</span></div>' +
+        '</div></div>' +
+        // Desempenho
+        '<div class="section">' +
+        '<h2>Desempenho vs benchmarks</h2>' +
+        (benchRows ? '<table><thead><tr><th>Período</th><th>Carteira</th><th>CDI</th><th>IBOV</th><th>Delta CDI</th></tr></thead><tbody>' + benchRows + '</tbody></table>' : '<p style="color:#6b7280">Histórico insuficiente.</p>') +
+        '</div>' +
+        // Consistência
+        '<div class="section">' +
+        '<h2>Consistência</h2>' +
+        '<table><tbody>' + consRows + '</tbody></table>' +
+        '</div>' +
+        // Concentração
+        '<div class="section">' +
+        '<h2>Concentração</h2>' +
+        '<table><thead><tr><th>Ativo</th><th>% Carteira</th><th>Situação</th></tr></thead><tbody>' + concRows + '</tbody></table>' +
+        '</div>' +
+        // Renda passiva
+        '<div class="section">' +
+        '<h2>Renda passiva</h2>' +
+        '<table><tbody>' + provRows + '</tbody></table>' +
+        '</div>' +
+        // Saúde
+        '<div class="section">' +
+        '<h2>Saúde da carteira</h2>' +
+        '<table><thead><tr><th></th><th>Critério</th></tr></thead><tbody>' + saudeRows + '</tbody></table>' +
+        '</div>' +
+        '<button class="print-btn" onclick="window.print()">Imprimir / Salvar PDF</button>' +
+        '</body></html>';
+
+    var w = window.open('', '_blank');
+    if (w) {
+        w.document.write(html);
+        w.document.close();
+    } else {
+        showMessage('Pop-up bloqueado. Permita pop-ups para este site e tente novamente.', 'error');
+    }
 }
 
 /* =================================================================
