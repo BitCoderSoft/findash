@@ -1541,6 +1541,8 @@ a.nav-item:hover { color: var(--color-text); }
 .th-sort-ativo { color: var(--color-primary); }
 .sort-icon { font-size: 10px; margin-left: 4px; opacity: 0.45; vertical-align: middle; }
 .sort-icon.ativo { opacity: 1; }
+.th-info { cursor: help; opacity: 0.5; font-size: 0.85em; margin-left: 3px; vertical-align: middle; transition: opacity 0.15s; font-style: normal; text-transform: none; letter-spacing: 0; }
+.th-info:hover { opacity: 1; }
 .table tbody tr { border-bottom: 1px solid var(--color-border); transition: background-color 80ms; }
 .table tbody tr:last-child { border-bottom: none; }
 .table tbody tr:hover { background: var(--color-neutral-bg); }
@@ -2468,7 +2470,7 @@ var _analiseCarregando = false;   // [ANAL v1] true durante o loading simulado
 
 // [UI v1 · 29/09/2026] versão do app e rodapé de todas as páginas logadas.
 // Mudou a versão? Troque só APP_VERSAO.
-var APP_VERSAO = '2.0.0';
+var APP_VERSAO = '2.1.0';
 var APP_ANO = 2026;
 
 function rodapeHTML() {
@@ -3823,9 +3825,14 @@ function renderPosicoes(user) {
             if (_ordemPosicoes.col !== col) return '<span class="sort-icon">↕</span>';
             return '<span class="sort-icon ativo">' + (_ordemPosicoes.dir === 'asc' ? '↑' : '↓') + '</span>';
         }
-        function thSort(label, col) {
+        function thInfo(label, tip) {
+            var i = tip ? ' <span class="th-info" title="' + tip + '">ⓘ</span>' : '';
+            return '<th>' + label + i + '</th>';
+        }
+        function thSort(label, col, tip) {
             var cls = _ordemPosicoes.col === col ? ' th-sort-ativo' : '';
-            return '<th class="th-sort' + cls + '" data-posicoes-sort="' + col + '">' + label + iconeSort(col) + '</th>';
+            var i = tip ? ' <span class="th-info" title="' + tip + '">ⓘ</span>' : '';
+            return '<th class="th-sort' + cls + '" data-posicoes-sort="' + col + '">' + label + i + iconeSort(col) + '</th>';
         }
 
         var gruposHTML;
@@ -3872,23 +3879,44 @@ function renderPosicoes(user) {
                     var saldoCell = temValorAtual(p) ? 'R$ ' + fmt2(p.valorAtual) : '—';
                     // [PROV v1] proventos recebidos + YoC acumulado do ativo
                     var pv = provPorAtivo[p.ativo.id];
+                    var totalProvs = pv ? pv.total : 0;
                     var provCell = pv
                         ? 'R$ ' + fmt2(pv.total) + (p.valorInvestido > 0 ? '<span class="yoc">YoC ' + fmt2(pv.total / p.valorInvestido * 100) + '%</span>' : '')
                         : '—';
+                    // [SMART v1] P.M.D, R.D.% e Lucro Real
+                    var pmd = (p.quantidade > QTD_EPSILON) ? (p.valorInvestido - totalProvs) / p.quantidade : null;
+                    var pmdCell = (pmd !== null && pmd > 0) ? 'R$ ' + fmtPreco(pmd) : '—';
+                    var rdPct = (temValorAtual(p) && p.valorInvestido > 0)
+                        ? ((p.valorAtual - p.valorInvestido + totalProvs) / p.valorInvestido) * 100
+                        : null;
+                    var rdCell = rdPct !== null
+                        ? '<span class="trend ' + (rdPct >= 0 ? 'up' : 'down') + '">' + (rdPct >= 0 ? '+' : '') + fmt2(rdPct) + '%</span>'
+                        : '<span class="trend neutral">—</span>';
+                    var lucroReal = temValorAtual(p) ? (p.valorAtual - p.valorInvestido) + totalProvs : null;
+                    var lucroRealCell = lucroReal !== null
+                        ? '<span class="' + (lucroReal >= 0 ? 'up' : 'down') + '">' + (lucroReal >= 0 ? '+R$ ' : '−R$ ') + fmt2(Math.abs(lucroReal)) + '</span>'
+                        : '—';
+                    var isCripto = grupo.classe === 'CRIPTO';
                     return '<tr><td class="td-titulo"><a role="link" tabindex="0" data-rota="/ativo/' + encodeURIComponent(p.ativo.ticker) + '" class="ativo-cell ativo-link">' + logo + escapeHtml(p.ativo.ticker) + '</a></td>' +
                         // [CRIPTO v2.1] mostra quanto da quantidade veio sem custo
-                        '<td data-label="Quantidade">' + formatQuantidade(p.quantidade, p.ativo.classe) +
+                        '<td data-label="Qtd">' + formatQuantidade(p.quantidade, p.ativo.classe) +
                         (p.qtdSemCusto > QTD_EPSILON && p.precoMedio > 0
                             ? '<span class="qtd-sem-custo">' + formatQuantidade(p.qtdSemCusto, p.ativo.classe) + ' sem custo</span>'
                             : '') + '</td>' +
-                        '<td data-label="Preço médio">R$ ' + fmtPreco(p.precoMedio) + '</td>' +
-                        '<td data-label="Preço atual">' + precoAtualCell + '</td>' +
-                        '<td data-label="Rentabilidade" class="td-destaque">' + rentCell + '</td>' +
-                        '<td data-label="Total investido">R$ ' + fmt2(p.valorInvestido) + '</td>' +
-                        '<td data-label="Saldo atual" class="td-saldo">' + saldoCell + '</td>' +
+                        '<td data-label="P.M.">R$ ' + fmtPreco(p.precoMedio) + '</td>' +
+                        // [SMART v1] P.M.D só para renda variável com dividendos
+                        (isCripto ? '' : '<td data-label="P.M.D">' + pmdCell + '</td>') +
+                        '<td data-label="Preço">' + precoAtualCell + '</td>' +
+                        '<td data-label="Rent. %" class="td-destaque">' + rentCell + '</td>' +
+                        // [SMART v1] R.D.% só para quem paga proventos
+                        (isCripto ? '' : '<td data-label="R.D.%">' + rdCell + '</td>') +
+                        '<td data-label="Investido">R$ ' + fmt2(p.valorInvestido) + '</td>' +
+                        '<td data-label="Saldo" class="td-saldo">' + saldoCell + '</td>' +
+                        // [SMART v1] Lucro Real
+                        '<td data-label="Lucro Real">' + lucroRealCell + '</td>' +
                         // [UI v1] cripto não paga provento: sem essa coluna no grupo dela
-                        (grupo.classe === 'CRIPTO' ? '' : '<td data-label="Proventos">' + provCell + '</td>') +
-                        '<td data-label="% da carteira">' + fmt1(p.percentual) + '%</td></tr>';
+                        (isCripto ? '' : '<td data-label="Proventos">' + provCell + '</td>') +
+                        '<td data-label="% Cart.">' + fmt1(p.percentual) + '%</td></tr>';
                 }).join('');
 
                 // [ACORDEAO v1] cabeçalho inteiro é o botão; a setinha fica
@@ -3904,8 +3932,20 @@ function renderPosicoes(user) {
                     '<span class="classe-group-seta" aria-hidden="true"></span></div>' +
                     '<div class="classe-group-corpo"><div class="classe-group-corpo-interno">' +
                     '<div class="classe-group-table-scroll"><table class="table table-cards"><thead><tr>' +
-                    '<th>Ativo</th>' + thSort('Quantidade', 'quantidade') + '<th>Preço médio</th><th>Preço atual</th>' + thSort('Rentabilidade', 'rentabilidade') + '<th>Total investido</th>' + thSort('Saldo atual', 'saldo') +
-                    (grupo.classe === 'CRIPTO' ? '' : '<th>Proventos</th>') + '<th>% da carteira</th>' +
+                    thInfo('Ativo') +
+                    thSort('Qtd', 'quantidade', 'Quantidade de cotas/unidades na carteira') +
+                    thInfo('P.M.', 'Preço Médio de compra ponderado pelo custo total') +
+                    (grupo.classe === 'CRIPTO' ? '' : thInfo('P.M.D', 'Preço Médio Descontado — PM reduzido pelos dividendos recebidos por cota: (Investido − Proventos) ÷ Qtd')) +
+                    thInfo('Preço', 'Cotação atual de mercado') +
+                    thSort('Rent. %', 'rentabilidade', 'Rentabilidade de preço: (Preço atual − PM) ÷ PM') +
+                    (grupo.classe === 'CRIPTO' ? '' : thInfo('R.D.%', 'Retorno Total com Dividendos: (Saldo − Investido + Proventos) ÷ Investido')) +
+                    thInfo('Investido', 'Total investido — custo de aquisição acumulado (PM × Qtd)') +
+                    thSort('Saldo', 'saldo', 'Saldo atual — valor de mercado da posição (Preço × Qtd)') +
+                    thInfo('Lucro Real', grupo.classe === 'CRIPTO'
+                        ? 'Resultado absoluto em R$: Saldo atual − Investido'
+                        : 'Resultado absoluto em R$ incluindo dividendos: (Saldo − Investido) + Proventos') +
+                    (grupo.classe === 'CRIPTO' ? '' : thInfo('Proventos', 'Total de dividendos/JCP recebidos + YoC (Yield on Cost)')) +
+                    thInfo('% Cart.', 'Percentual desta posição sobre o total da carteira') +
                     '</tr></thead><tbody>' + linhas + '</tbody></table></div></div></div></div>';
             }).join('');
             gruposHTML = gruposHtmlPartes + grupoRFHTML;
@@ -4218,9 +4258,29 @@ function renderProventos(user) {
         '</div>' +
         '</div>';
 
-    // Gráfico filtrado pelo ativo selecionado
-    var ativoIdParaGrafico = _filtroProvento !== 'todos' ? Number(_filtroProvento) : null;
-    var evolucaoProv = evolucaoMensalProventos(user.id, ativoIdParaGrafico);
+    // Gráfico — usa `provs` (já filtrado por ativo e classe) para refletir ambos os filtros
+    var evolucaoProv = (function (filtrados) {
+        if (!filtrados.length) return [];
+        var deltasPorMes = {};
+        filtrados.forEach(function (t) {
+            var partes = t.data.split('-');
+            var chave = partes[0] + '-' + parseInt(partes[1], 10);
+            deltasPorMes[chave] = (deltasPorMes[chave] || 0) + (Number(t.valor) || 0);
+        });
+        var chaves = Object.keys(deltasPorMes);
+        function parseChave(c) { var p = c.split('-'); return { ano: parseInt(p[0], 10), mes: parseInt(p[1], 10) }; }
+        function antes(a, b) { return a.ano < b.ano || (a.ano === b.ano && a.mes < b.mes); }
+        function depois(a, b) { return a.ano > b.ano || (a.ano === b.ano && a.mes > b.mes); }
+        var min = parseChave(chaves[0]), max = parseChave(chaves[0]);
+        chaves.forEach(function (c) { var atual = parseChave(c); if (antes(atual, min)) min = atual; if (depois(atual, max)) max = atual; });
+        var resultado = [], ano = min.ano, mes = min.mes;
+        while (ano < max.ano || (ano === max.ano && mes <= max.mes)) {
+            var chave = ano + '-' + mes;
+            resultado.push({ label: MESES_PT[mes - 1] + '/' + String(ano).slice(2), valor: deltasPorMes[chave] || 0 });
+            mes++; if (mes > 12) { mes = 1; ano++; }
+        }
+        return resultado;
+    })(provs);
     var dadosProv = dadosChartJsProventos(evolucaoProv);
     var graficoHTML = '';
     if (dadosProv) {

@@ -731,6 +731,19 @@ Princípios — manter consistência em telas novas:
       Seções: Desempenho vs benchmarks, Consistência, Concentração, Renda Passiva, Saúde.
       Botão fixo "Imprimir / Salvar PDF" some no `@media print`. Sem dependências CDN adicionais.
       `APP_VERSAO` 2.0.0, `CACHE = findash-v2.0.0`.
+57. ✅ Posições — colunas enriquecidas (`[SMART v1]`) — `APP_VERSAO` 2.1.0. Inspirado no Smartfolio
+      (Meus Dividendos). Novas colunas para BOLSA (Ação/FII/BDR/ETF):
+      **P.M.D** (Preço Médio Descontado = `(Investido − Proventos) ÷ Qtd`) mostra o custo efetivo
+      após descontar dividendos recebidos por cota;
+      **R.D.%** (Retorno Total com Dividendos = `(Saldo − Investido + Proventos) ÷ Investido`)
+      complementa o Rent.% de preço com o impacto dos proventos;
+      **Lucro Real R$** = `(Saldo − Investido) + Proventos` — resultado absoluto em R$ incluindo
+      dividendos (para CRIPTO: só variação de preço, sem proventos).
+      Cabeçalhos renomeados para versões compactas: Quantidade→Qtd, Preço médio→P.M., Preço atual→Preço,
+      Rentabilidade→Rent.%, Total investido→Investido, Saldo atual→Saldo, % da carteira→% Cart.
+      Todos os cabeçalhos recebem ícone `ⓘ` com tooltip explicativo (`.th-info`).
+      P.M.D e R.D.% omitidos em CRIPTO (sem dividendos); Lucro Real presente em todos os grupos.
+      `CACHE = findash-v2.1.0`.
 
 ## Preferências de trabalho
 

@@ -36,7 +36,7 @@ Não há servidor, Python, Node ou qualquer dependência para instalar.
 | Página | O que faz |
 |---|---|
 | **Resumo** | KPIs de patrimônio (saldo, lucro/prejuízo, proventos, resultado vs custo + CDI do mês), gráfico de evolução mensal, donut de alocação, rentabilidade vs CDI (gráfico acumulado partindo do zero + heatmap mensal), rankings de mercado |
-| **Posições** | Posição por ativo com preço médio, rentabilidade real e destaques da carteira |
+| **Posições** | Posição por ativo com P.M., P.M.D, Rent.%, R.D.% (retorno total c/ dividendos), Lucro Real R$ e destaques da carteira |
 | **Proventos** | Histórico de dividendos/JCP/rendimentos com YoC e retorno total |
 | **Lançamentos** | CRUD de todas as operações via drawer lateral |
 | **Ativo** | Gráfico histórico de preço, indicadores e lançamentos de um ativo específico |
