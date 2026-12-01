@@ -484,8 +484,9 @@ Princípios — manter consistência em telas novas:
   etc. Procurar pela tag para achar todos os pontos afetados.
 - **`APP_VERSAO`**: incrementar ao entregar uma versão com mudança relevante.
   Só alterar `var APP_VERSAO` (linha ~2471) e `var CACHE` em `service-worker.js` — o rodapé usa essa variável.
-- **`BRAPI_TOKEN`**: hardcoded em `var BRAPI_TOKEN` (linha ~1823). Arquivo é
-  de uso pessoal; **nunca versionar/publicar com o token real**.
+- **`BRAPI_TOKEN` / `BRAPI_TOKEN_2`**: hardcoded em `js/constantes.js`. Dois tokens
+  alternados via `getBrapiToken()` (janela de 6h). Arquivo é de uso pessoal;
+  **nunca versionar/publicar com os tokens reais**.
 - **Novo ativo ou tipo de transação**: atualizar `CLASSES`, `CLASSES_ORDEM`,
   `CLASSES_LANCAVEIS`, `CLASSES_BOLSA`, `CLASSES_INTEIRAS`, `CORES_CLASSE` e `TIPOS_POR_MERCADO`.
 - **Nova página**: criar `renderNovaPagina(user)`, registrar em
@@ -493,7 +494,7 @@ Princípios — manter consistência em telas novas:
 
 ## Débitos técnicos conhecidos
 
-- `BRAPI_TOKEN` hardcoded — aceitável para uso pessoal, jamais subir ao git.
+- `BRAPI_TOKEN` / `BRAPI_TOKEN_2` hardcoded em `js/constantes.js` — aceitável para uso pessoal, jamais subir ao git.
 - Hash de senha simples — não é segurança real; adequado para separar contas
   na mesma máquina, não para proteger dado sensível contra atacante local.
 - `INDICADORES_LIGADOS = false` — indicadores da bolsai desativados por CORS.
@@ -744,6 +745,13 @@ Princípios — manter consistência em telas novas:
       Todos os cabeçalhos recebem ícone `ⓘ` com tooltip explicativo (`.th-info`).
       P.M.D e R.D.% omitidos em CRIPTO (sem dividendos); Lucro Real presente em todos os grupos.
       `CACHE = findash-v2.1.0`.
+58. ✅ Rotação de chaves brapi.dev (`[BRAPI-KEY v1]`) — `APP_VERSAO` 2.2.0. `getBrapiToken()`
+      em `js/constantes.js` alterna entre `BRAPI_TOKEN` e `BRAPI_TOKEN_2` a cada janela de 6h
+      (`Math.floor(Date.now() / 6h) % 2`), coincidindo com o TTL do cache de cotações.
+      Dobra a quota mensal efetiva de 1.000 para ~2.000 req/mês sem alterar a lógica de cache
+      ou de fila (`brapiFetch`). Todas as 5 chamadas à brapi em `js/market.js` usam
+      `getBrapiToken()` em vez do token fixo. Ambas as chaves hardcoded em `constantes.js`
+      (uso pessoal; nunca versionar/publicar). `CACHE = findash-v2.2.0`.
 
 ## Preferências de trabalho
 

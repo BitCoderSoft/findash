@@ -5,7 +5,14 @@
 // Uso 100% local — nunca publicado, nunca versionado num repo compartilhado.
 // Por isso o token vive direto aqui (pedido explícito do usuário), em vez de
 // vir de variável de ambiente como no backend Django original.
-var BRAPI_TOKEN = 'fEDYWpoqpSFFpmUDdo2rzN';
+var BRAPI_TOKEN   = 'fEDYWpoqpSFFpmUDdo2rzN';
+var BRAPI_TOKEN_2 = 'asQSLy7WKRPg2XcoA7kKTU';
+// Alterna entre as duas chaves a cada janela de 6h (coincide com o TTL do cache).
+// Cada chave fica ativa por ~12h por dia, dobrando a quota mensal efetiva.
+function getBrapiToken() {
+    var slot = Math.floor(Date.now() / (6 * 60 * 60 * 1000)) % 2;
+    return slot === 0 ? BRAPI_TOKEN : BRAPI_TOKEN_2;
+}
 var BRAPI_QUOTE_URL = 'https://brapi.dev/api/v2/stocks/quote';
 var BRAPI_HISTORICAL_URL = 'https://brapi.dev/api/v2/stocks/historical';
 var BRAPI_TICKERS_URL = 'https://brapi.dev/api/v2/tickers';

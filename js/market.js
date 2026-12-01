@@ -65,7 +65,7 @@ function buscarCotacoesBrapi(symbols) {
 
     function buscarUm(symbol) {
         var url = BRAPI_QUOTE_URL + '?symbols=' + encodeURIComponent(symbol);
-        return brapiFetch(url, { headers: { Authorization: 'Bearer ' + BRAPI_TOKEN } })
+        return brapiFetch(url, { headers: { Authorization: 'Bearer ' + getBrapiToken() } })
             .then(function (resp) {
                 if (!resp.ok) return null;
                 return resp.json();
@@ -177,7 +177,7 @@ function buscarHistorico(symbol, range, interval) {
     if (cached) return Promise.resolve(cached);
 
     var url = BRAPI_HISTORICAL_URL + '?symbols=' + encodeURIComponent(symbol) + '&range=' + range + '&interval=' + interval;
-    return brapiFetch(url, { headers: { Authorization: 'Bearer ' + BRAPI_TOKEN } })
+    return brapiFetch(url, { headers: { Authorization: 'Bearer ' + getBrapiToken() } })
         .then(function (resp) { return resp.ok ? resp.json() : null; })
         .then(function (payload) {
             if (!payload) return [];
@@ -228,7 +228,7 @@ function buscarRanking(params) {
 
     var qs = Object.keys(params).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
     var url = BRAPI_TICKERS_URL + '?' + qs;
-    return brapiFetch(url, { headers: { Authorization: 'Bearer ' + BRAPI_TOKEN } })
+    return brapiFetch(url, { headers: { Authorization: 'Bearer ' + getBrapiToken() } })
         .then(function (resp) { return resp.ok ? resp.json() : null; })
         .then(function (payload) {
             if (!payload) return [];
@@ -911,8 +911,8 @@ function _fetchChunksB3(sym, chunks, mapa, mesAtual, mesPrev) {
                 + '?symbols=' + sym
                 + '&startDate=' + chunk.s
                 + '&endDate='   + chunk.e
-                + '&interval=1d&token=' + BRAPI_TOKEN;
-            return brapiFetch(url, { headers: { Authorization: 'Bearer ' + BRAPI_TOKEN } })
+                + '&interval=1d&token=' + getBrapiToken();
+            return brapiFetch(url, { headers: { Authorization: 'Bearer ' + getBrapiToken() } })
                 .then(function (resp) { return resp && resp.ok ? resp.json() : null; })
                 .then(function (payload) {
                     if (!payload || payload.error) return;
